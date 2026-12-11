@@ -3,6 +3,7 @@
 from django.contrib import admin
 from django.core.exceptions import ValidationError
 from django.forms.models import BaseInlineFormSet
+from eduwisp_users.admin_sites import school_admin
 from eduwisp_users.models import Role
 from eduwisp_users.tenancy import OrganizationScopedAdminMixin
 
@@ -23,25 +24,25 @@ class TeachingAssignmentInline(OrganizationScopedAdminMixin, admin.TabularInline
     fields = ["organization", "teacher", "school_year", "school_class", "subject", "kind"]
 
 
-@admin.register(models.Site)
+@admin.register(models.Site, site=school_admin)
 class SiteAdmin(ScopedAdmin):
     list_display = ["name", "level", "code", "organization"]
     list_filter = ["level"]
 
 
-@admin.register(models.Track)
+@admin.register(models.Track, site=school_admin)
 class TrackAdmin(ScopedAdmin):
     list_display = ["name", "site", "organization"]
 
 
-@admin.register(models.Section)
+@admin.register(models.Section, site=school_admin)
 class SectionAdmin(ScopedAdmin):
     list_display = ["name", "site", "track", "organization"]
     list_filter = ["site"]
     inlines = [TeachingAssignmentInline]
 
 
-@admin.register(models.SchoolYear)
+@admin.register(models.SchoolYear, site=school_admin)
 class SchoolYearAdmin(ScopedAdmin):
     list_display = ["label", "start_date", "end_date", "is_current", "organization"]
 
@@ -52,7 +53,7 @@ class StudentEnrollmentInline(OrganizationScopedAdminMixin, admin.TabularInline)
     extra = 0
 
 
-@admin.register(models.SchoolClass)
+@admin.register(models.SchoolClass, site=school_admin)
 class SchoolClassAdmin(ScopedAdmin):
     list_display = ["__str__", "section", "school_year", "organization"]
     list_filter = ["school_year", "section__site"]
@@ -87,7 +88,7 @@ class GuardianInline(OrganizationScopedAdminMixin, admin.TabularInline):
     fields = ["organization", "user", "kind", "is_primary", "is_active", "verified_at"]
 
 
-@admin.register(models.Student)
+@admin.register(models.Student, site=school_admin)
 class StudentAdmin(ScopedAdmin):
     list_display = ["display_name", "internal_code", "birth_date", "organization"]
     # La scelta sull'accesso dei familiari è dello studente maggiorenne (dal tablet, ADR-0018).
@@ -96,7 +97,7 @@ class StudentAdmin(ScopedAdmin):
     inlines = [StudentEnrollmentInline, GuardianInline]
 
 
-@admin.register(models.TeachingAssignment)
+@admin.register(models.TeachingAssignment, site=school_admin)
 class TeachingAssignmentAdmin(ScopedAdmin):
     list_display = ["teacher", "section", "school_class", "subject", "kind", "school_year"]
     list_filter = ["school_year", "kind"]
