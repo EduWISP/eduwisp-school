@@ -2,6 +2,8 @@
 
 ## Non rilasciato / Unreleased
 
+- Planimetrie, zone e beacon per l'SOS a scuola (ADR-0043, proposta): importazione da DXF (scala dal file), DWG (con LibreDWG, se c'è), PDF, PNG e JPEG; anteprima con zone poco sorvegliate e beacon; stima della posizione dalle letture dei beacon; planimetria di esempio per la demo. Le planimetrie si vedono solo nell'amministrazione dell'istituto. Nuova dipendenza: `ezdxf` (MIT). / *Floor plans, zones and beacons for school SOS.*
+
 - Creazione del repository (fase di progettazione). / *Repository created (design phase).*
 - Licenza AGPL-3.0-or-later con termini aggiuntivi (sezione 7), publiccode.yml e controllo DCO. / *AGPL-3.0-or-later licence with additional terms, publiccode.yml and DCO check.*
 - Prototipo v0: plessi e ordini di scuola, sezioni e indirizzi, anni scolastici, classi, studenti, iscrizioni, incarichi dei docenti per sezione o classe. / *v0 prototype: sites and school levels, sections and tracks, school years, classes, students, enrolments, teaching assignments by section or class.*

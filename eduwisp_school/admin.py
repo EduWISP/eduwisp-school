@@ -1,13 +1,19 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Copyright (C) 2026 Michele Salerno e i contributori di EduWISP
+import base64
+
+from django import forms
 from django.contrib import admin
 from django.core.exceptions import ValidationError
 from django.forms.models import BaseInlineFormSet
+from django.utils import timezone
+from django.utils.html import format_html
+from django.utils.safestring import mark_safe
 from eduwisp_users.admin_sites import school_admin
 from eduwisp_users.models import Role
 from eduwisp_users.tenancy import OrganizationScopedAdminMixin
 
-from . import models
+from . import models, planimetrie
 
 MANAGERS = [Role.SCHOOL_ADMIN, Role.IT_ADMIN]
 
@@ -101,3 +107,162 @@ class StudentAdmin(ScopedAdmin):
 class TeachingAssignmentAdmin(ScopedAdmin):
     list_display = ["teacher", "section", "school_class", "subject", "kind", "school_year"]
     list_filter = ["school_year", "kind"]
+
+
+# --- Planimetrie, zone e beacon (ADR-0043) ------------------------------------
+UNITA = [("", "dal file (DXF)"), ("1", "metri"), ("0.01", "centimetri"), ("0.001", "millimetri")]
+
+
+class FloorPlanForm(forms.ModelForm):
+    file = forms.FileField(
+        label="file della planimetria",
+        required=False,
+        help_text="DXF (consigliato: porta la scala), DWG, PDF, PNG o JPEG. Al massimo 20 MB.",
+    )
+    real_width = forms.DecimalField(
+        label="larghezza reale (m)",
+        required=False,
+        min_value=1,
+        help_text="solo per PDF e immagini: quanto è larga in metri la parte disegnata",
+    )
+    units = forms.ChoiceField(label="unità del DXF", choices=UNITA, required=False)
+
+    class Meta:
+        model = models.FloorPlan
+        fields = ["organization", "site", "name", "floor"]
+
+    def clean(self):
+        dati = super().clean()
+        f = dati.get("file")
+        if not f and not self.instance.pk:
+            raise ValidationError({"file": "Carica la planimetria."})
+        if f:
+            try:
+                self.pianta = planimetrie.importa(
+                    f.read(planimetrie.MAX_BYTES + 1),
+                    f.name,
+                    float(dati["real_width"]) if dati.get("real_width") else None,
+                    float(dati["units"]) if dati.get("units") else None,
+                )
+            except planimetrie.ErroreImportazione as e:
+                raise ValidationError({"file": str(e)}) from e
+            self.nome_file = f.name
+        return dati
+
+
+class PlanZoneInline(OrganizationScopedAdminMixin, admin.TabularInline):
+    model = models.PlanZone
+    organization_roles = MANAGERS
+    extra = 0
+    fields = ["organization", "name", "kind", "isolated", "polygon"]
+
+
+class PlanBeaconInline(OrganizationScopedAdminMixin, admin.TabularInline):
+    model = models.PlanBeacon
+    organization_roles = MANAGERS
+    extra = 0
+    fields = [
+        "organization",
+        "label",
+        "zone",
+        "protocol",
+        "uuid",
+        "major",
+        "minor",
+        "x",
+        "y",
+        "tx_power_1m",
+        "model",
+        "battery_due",
+    ]
+
+
+def disegno(plan) -> str:
+    """Pianta con zone e beacon, tutto in SVG prodotto qui (mai SVG caricati da fuori)."""
+    w, h = float(plan.width_m), float(plan.height_m)
+    if plan.svg:
+        fondo = plan.svg
+    elif plan.image:
+        b64 = base64.b64encode(bytes(plan.image)).decode()
+        fondo = (
+            f'<image href="data:{plan.image_type};base64,{b64}" '
+            f'x="0" y="0" width="{w}" height="{h}"/>'
+        )
+    else:
+        fondo = ""
+    zone = []
+    for z in plan.zones.all():
+        punti = " ".join(f"{float(x):.2f},{float(y):.2f}" for x, y in z.polygon)
+        colore = "#dc2626" if z.isolated else "#2563eb"
+        zone.append(
+            format_html(
+                '<polygon points="{}" fill="{}" fill-opacity="0.12" stroke="{}" stroke-width="0.1">'
+                "<title>{}</title></polygon>",
+                punti,
+                colore,
+                colore,
+                z.name,
+            )
+        )
+    beacon = [
+        format_html(
+            '<circle cx="{}" cy="{}" r="0.5" fill="#16a34a"><title>{}</title></circle>',
+            float(b.x),
+            float(b.y),
+            b.label,
+        )
+        for b in plan.beacons.all()
+    ]
+    return mark_safe(
+        f'<svg viewBox="-1 -1 {w + 2} {h + 2}" style="width:100%;max-width:1100px;background:#fff;'
+        f'border:1px solid #cbd5e1">{fondo}{"".join(zone)}{"".join(beacon)}</svg>'
+        "<p>Rosso: zone poco sorvegliate · blu: altre zone · verde: beacon.</p>"
+    )
+
+
+@admin.register(models.FloorPlan, site=school_admin)
+class FloorPlanAdmin(ScopedAdmin):
+    form = FloorPlanForm
+    list_display = ["name", "site", "floor", "source_format", "width_m", "height_m", "organization"]
+    list_filter = ["site"]
+    readonly_fields = [
+        "source_name",
+        "source_format",
+        "width_m",
+        "height_m",
+        "imported_at",
+        "anteprima",
+    ]
+    fieldsets = [
+        (None, {"fields": ["organization", "site", "name", "floor"]}),
+        (
+            "File",
+            {
+                "fields": [
+                    "file",
+                    "units",
+                    "real_width",
+                    "source_name",
+                    "source_format",
+                    "width_m",
+                    "height_m",
+                    "imported_at",
+                ]
+            },
+        ),
+        ("Anteprima", {"fields": ["anteprima"]}),
+    ]
+    inlines = [PlanZoneInline, PlanBeaconInline]
+
+    @admin.display(description="pianta, zone e beacon")
+    def anteprima(self, obj):
+        return disegno(obj) if obj and obj.pk else "—"
+
+    def save_model(self, request, obj, form, change):
+        pianta = getattr(form, "pianta", None)
+        if pianta:
+            obj.svg, obj.image, obj.image_type = pianta.svg, pianta.immagine, pianta.tipo_immagine
+            obj.width_m, obj.height_m = pianta.larghezza_m, pianta.altezza_m
+            obj.source_format, obj.source_name = pianta.formato, form.nome_file[:200]
+            obj.imported_at = timezone.now()
+        super().save_model(request, obj, form, change)
