@@ -404,3 +404,140 @@ class Guardian(OrganizationOwned):
                 raise ValidationError(
                     f"Lo studente ha già {MAX_ACTIVE_GUARDIANS} familiari con accesso attivo."
                 )
+
+
+# --- Planimetrie, zone e beacon (ADR-0043, SOS a scuola) ------------------------
+# Servono solo a dire «dove» durante un SOS: nessun tracciamento continuo degli studenti.
+# Le planimetrie non sono pubbliche: si vedono solo dal personale dell'istituto.
+
+
+class FloorPlan(OrganizationOwned):
+    """Pianta di un piano di un plesso, in metri (origine in alto a sinistra)."""
+
+    site = models.ForeignKey(Site, on_delete=models.CASCADE, verbose_name="plesso")
+    name = models.CharField("nome", max_length=100, help_text="per esempio «Piano terra»")
+    floor = models.SmallIntegerField("piano", default=0, help_text="0 = terra, -1 = seminterrato")
+    source_name = models.CharField("file originale", max_length=200, blank=True)
+    source_format = models.CharField("formato originale", max_length=5, blank=True)
+    svg = models.TextField("disegno vettoriale", blank=True, editable=False)
+    image = models.BinaryField("immagine", blank=True, editable=False)
+    image_type = models.CharField(max_length=20, blank=True, editable=False)
+    width_m = models.DecimalField("larghezza (m)", max_digits=7, decimal_places=2)
+    height_m = models.DecimalField("altezza (m)", max_digits=7, decimal_places=2)
+    imported_at = models.DateTimeField("importata il", default=timezone.now)
+    same_organization_fields = ("site",)
+
+    class Meta:
+        verbose_name = "planimetria"
+        verbose_name_plural = "planimetrie"
+        ordering = ["site", "floor", "name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["site", "floor", "name"], name="planimetria_unica_per_piano"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.site.name} · {self.name}"
+
+
+class ZoneKind(models.TextChoices):
+    CLASSROOM = "aula", "aula"
+    TOILET = "bagno", "bagno"
+    CORRIDOR = "corridoio", "corridoio"
+    ATRIUM = "atrio", "atrio"
+    STAIRS = "scale", "scale"
+    GYM = "palestra", "palestra"
+    LOCKER = "spogliatoio", "spogliatoio"
+    YARD = "cortile", "cortile"
+    OTHER = "altro", "altro"
+
+
+class PlanZone(OrganizationOwned):
+    """Zona della pianta: un poligono in metri, con un nome che tutti capiscono."""
+
+    plan = models.ForeignKey(
+        FloorPlan, on_delete=models.CASCADE, related_name="zones", verbose_name="planimetria"
+    )
+    name = models.CharField("nome", max_length=100, help_text="per esempio «Bagni lato palestra»")
+    kind = models.CharField("tipo", max_length=15, choices=ZoneKind.choices, default=ZoneKind.OTHER)
+    isolated = models.BooleanField(
+        "poco sorvegliata",
+        default=False,
+        help_text="bagni, angoli, scale di servizio: qui servono i beacon",
+    )
+    polygon = models.JSONField("poligono", help_text="punti [x, y] in metri, almeno 3")
+    same_organization_fields = ("plan",)
+
+    class Meta:
+        verbose_name = "zona"
+        verbose_name_plural = "zone"
+        ordering = ["plan", "name"]
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        super().clean()
+        p = self.polygon
+        if not (
+            isinstance(p, list)
+            and len(p) >= 3
+            and all(
+                isinstance(q, list | tuple)
+                and len(q) == 2
+                and all(isinstance(c, int | float) for c in q)
+                for q in p
+            )
+        ):
+            raise ValidationError({"polygon": "Servono almeno 3 punti [x, y] in metri."})
+
+
+class BeaconProtocol(models.TextChoices):
+    IBEACON = "ibeacon", "iBeacon"
+    EDDYSTONE = "eddystone", "Eddystone-UID"
+
+
+class PlanBeacon(OrganizationOwned):
+    """Beacon Bluetooth fissato al muro: solo trasmette, non registra niente."""
+
+    plan = models.ForeignKey(
+        FloorPlan, on_delete=models.CASCADE, related_name="beacons", verbose_name="planimetria"
+    )
+    zone = models.ForeignKey(
+        PlanZone, on_delete=models.SET_NULL, null=True, blank=True, verbose_name="zona"
+    )
+    label = models.CharField(
+        "etichetta", max_length=50, help_text="scritta anche sul beacon, per la manutenzione"
+    )
+    protocol = models.CharField(
+        "protocollo", max_length=10, choices=BeaconProtocol.choices, default=BeaconProtocol.IBEACON
+    )
+    uuid = models.CharField("UUID o namespace", max_length=36)
+    major = models.PositiveIntegerField("major", null=True, blank=True)
+    minor = models.PositiveIntegerField("minor o instance", null=True, blank=True)
+    x = models.DecimalField("x (m)", max_digits=7, decimal_places=2)
+    y = models.DecimalField("y (m)", max_digits=7, decimal_places=2)
+    tx_power_1m = models.SmallIntegerField("segnale a 1 m (dBm)", default=-59)
+    model = models.CharField("modello", max_length=60, blank=True)
+    installed_on = models.DateField("installato il", null=True, blank=True)
+    battery_due = models.DateField("cambio pila entro", null=True, blank=True)
+    same_organization_fields = ("plan", "zone")
+
+    class Meta:
+        verbose_name = "beacon"
+        verbose_name_plural = "beacon"
+        ordering = ["plan", "label"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["uuid", "major", "minor"], name="beacon_identificativo_unico"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.label} ({self.plan})"
+
+    def clean(self):
+        super().clean()
+        if self.zone_id and self.zone.plan_id != self.plan_id:
+            raise ValidationError({"zone": "La zona deve stare sulla stessa planimetria."})
