@@ -190,10 +190,23 @@ def disegno(plan) -> str:
         )
     else:
         fondo = ""
-    zone = []
+    zone, etichette = [], []
+    dimensione = max(min(w, h) / 30, 0.4)  # testo leggibile, in metri come la pianta
     for z in plan.zones.all():
         punti = " ".join(f"{float(x):.2f},{float(y):.2f}" for x, y in z.polygon)
         colore = "#dc2626" if z.isolated else "#2563eb"
+        cx = sum(float(x) for x, _ in z.polygon) / len(z.polygon)
+        cy = sum(float(y) for _, y in z.polygon) / len(z.polygon)
+        etichette.append(
+            format_html(
+                '<text x="{}" y="{}" font-size="{}" text-anchor="middle" '
+                'dominant-baseline="middle" fill="#1c1f22">{}</text>',
+                f"{cx:.2f}",
+                f"{cy:.2f}",
+                f"{dimensione:.2f}",
+                z.name,
+            )
+        )
         zone.append(
             format_html(
                 '<polygon points="{}" fill="{}" fill-opacity="0.12" stroke="{}" stroke-width="0.1">'
@@ -215,7 +228,8 @@ def disegno(plan) -> str:
     ]
     return mark_safe(
         f'<svg viewBox="-1 -1 {w + 2} {h + 2}" style="width:100%;max-width:1100px;background:#fff;'
-        f'border:1px solid #cbd5e1">{fondo}{"".join(zone)}{"".join(beacon)}</svg>'
+        f'border:1px solid #cbd5e1">{fondo}{"".join(zone)}{"".join(beacon)}'
+        f"{''.join(etichette)}</svg>"
         "<p>Rosso: zone poco sorvegliate · blu: altre zone · verde: beacon.</p>"
     )
 

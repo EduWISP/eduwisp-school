@@ -2,6 +2,8 @@
 
 ## Non rilasciato / Unreleased
 
+- Planimetria: i nomi delle zone sono scritti sulla pianta, non solo al passaggio del mouse. / *Zone names drawn on the floor plan.*
+
 - Planimetrie, zone e beacon per l'SOS a scuola (ADR-0043, proposta): importazione da DXF (scala dal file), DWG (con LibreDWG, se c'è), PDF, PNG e JPEG; anteprima con zone poco sorvegliate e beacon; stima della posizione dalle letture dei beacon; planimetria di esempio per la demo. Le planimetrie si vedono solo nell'amministrazione dell'istituto. Nuova dipendenza: `ezdxf` (MIT). / *Floor plans, zones and beacons for school SOS.*
 
 - Creazione del repository (fase di progettazione). / *Repository created (design phase).*
