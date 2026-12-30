@@ -9,6 +9,7 @@ from django.forms.models import BaseInlineFormSet
 from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
+from django.utils.translation import gettext_lazy as _
 from eduwisp_users.admin_sites import school_admin
 from eduwisp_users.models import Role
 from eduwisp_users.tenancy import OrganizationScopedAdminMixin
@@ -80,10 +81,11 @@ class GuardianFormSet(BaseInlineFormSet):
         ]
         if len(attivi) > models.MAX_ACTIVE_GUARDIANS:
             raise ValidationError(
-                f"Al massimo {models.MAX_ACTIVE_GUARDIANS} familiari con accesso attivo."
+                _("Al massimo %(n)s familiari con accesso attivo.")
+                % {"n": models.MAX_ACTIVE_GUARDIANS}
             )
         if sum(1 for f in attivi if f.cleaned_data.get("is_primary")) > 1:
-            raise ValidationError("Un solo referente per studente.")
+            raise ValidationError(_("Un solo referente per studente."))
 
 
 class GuardianInline(OrganizationScopedAdminMixin, admin.TabularInline):
@@ -110,22 +112,27 @@ class TeachingAssignmentAdmin(ScopedAdmin):
 
 
 # --- Planimetrie, zone e beacon (ADR-0043) ------------------------------------
-UNITA = [("", "dal file (DXF)"), ("1", "metri"), ("0.01", "centimetri"), ("0.001", "millimetri")]
+UNITA = [
+    ("", _("dal file (DXF)")),
+    ("1", _("metri")),
+    ("0.01", _("centimetri")),
+    ("0.001", _("millimetri")),
+]
 
 
 class FloorPlanForm(forms.ModelForm):
     file = forms.FileField(
-        label="file della planimetria",
+        label=_("file della planimetria"),
         required=False,
-        help_text="DXF (consigliato: porta la scala), DWG, PDF, PNG o JPEG. Al massimo 20 MB.",
+        help_text=_("DXF (consigliato: porta la scala), DWG, PDF, PNG o JPEG. Al massimo 20 MB."),
     )
     real_width = forms.DecimalField(
-        label="larghezza reale (m)",
+        label=_("larghezza reale (m)"),
         required=False,
         min_value=1,
-        help_text="solo per PDF e immagini: quanto è larga in metri la parte disegnata",
+        help_text=_("solo per PDF e immagini: quanto è larga in metri la parte disegnata"),
     )
-    units = forms.ChoiceField(label="unità del DXF", choices=UNITA, required=False)
+    units = forms.ChoiceField(label=_("unità del DXF"), choices=UNITA, required=False)
 
     class Meta:
         model = models.FloorPlan
@@ -135,7 +142,7 @@ class FloorPlanForm(forms.ModelForm):
         dati = super().clean()
         f = dati.get("file")
         if not f and not self.instance.pk:
-            raise ValidationError({"file": "Carica la planimetria."})
+            raise ValidationError({"file": _("Carica la planimetria.")})
         if f:
             try:
                 self.pianta = planimetrie.importa(
@@ -268,7 +275,7 @@ class FloorPlanAdmin(ScopedAdmin):
     ]
     inlines = [PlanZoneInline, PlanBeaconInline]
 
-    @admin.display(description="pianta, zone e beacon")
+    @admin.display(description=_("pianta, zone e beacon"))
     def anteprima(self, obj):
         return disegno(obj) if obj and obj.pk else "—"
 
