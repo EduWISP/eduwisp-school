@@ -32,6 +32,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from xml.sax.saxutils import escape
 
+from django.utils.translation import gettext
+
 MAX_BYTES = 20 * 1024 * 1024
 FORMATI = ("dxf", "dwg", "pdf", "png", "jpg")
 
@@ -58,7 +60,10 @@ def formato_da_nome(nome: str) -> str:
     est = {"jpeg": "jpg"}.get(est, est)
     if est not in FORMATI:
         raise ErroreImportazione(
-            "Formato non accettato: usa DXF, DWG, PDF, PNG o JPEG (per l'SVG esporta in DXF o PDF)."
+            gettext(
+                "Formato non accettato: usa DXF, DWG, PDF, PNG o JPEG "
+                "(per l'SVG esporta in DXF o PDF)."
+            )
         )
     return est
 
@@ -68,7 +73,7 @@ def importa(
 ) -> Planimetria:
     """Legge il file e restituisce la planimetria in metri, pronta da salvare."""
     if len(dati) > MAX_BYTES:
-        raise ErroreImportazione("File troppo grande: al massimo 20 MB.")
+        raise ErroreImportazione(gettext("File troppo grande: al massimo 20 MB."))
     formato = formato_da_nome(nome)
     if formato == "dwg":
         dati, formato = _dwg_in_dxf(dati), "dxf"
@@ -81,7 +86,7 @@ def importa(
         tipo = "image/png" if formato == "png" else "image/jpeg"
     larghezza_px, altezza_px = dimensioni_immagine(dati)
     if not larghezza_m or larghezza_m <= 0:
-        raise ErroreImportazione("Indica la larghezza reale della planimetria in metri.")
+        raise ErroreImportazione(gettext("Indica la larghezza reale della planimetria in metri."))
     altezza_m = larghezza_m * altezza_px / larghezza_px
     return Planimetria(
         formato, float(larghezza_m), round(altezza_m, 2), immagine=dati, tipo_immagine=tipo
@@ -107,15 +112,17 @@ def dimensioni_immagine(dati: bytes) -> tuple[int, int]:
                 altezza, larghezza = struct.unpack(">HH", dati[i + 5 : i + 9])
                 return larghezza, altezza
             i += 2 + lunghezza
-    raise ErroreImportazione("Immagine non leggibile: serve un PNG o un JPEG valido.")
+    raise ErroreImportazione(gettext("Immagine non leggibile: serve un PNG o un JPEG valido."))
 
 
 def _dwg_in_dxf(dati: bytes) -> bytes:
     programma = shutil.which("dwg2dxf")
     if not programma:
         raise ErroreImportazione(
-            "Per i DWG serve LibreDWG (dwg2dxf) sul server: "
-            "in alternativa esporta la planimetria in DXF."
+            gettext(
+                "Per i DWG serve LibreDWG (dwg2dxf) sul server: "
+                "in alternativa esporta la planimetria in DXF."
+            )
         )
     with tempfile.TemporaryDirectory() as d:
         sorgente, uscita = Path(d) / "pianta.dwg", Path(d) / "pianta.dxf"
@@ -124,14 +131,16 @@ def _dwg_in_dxf(dati: bytes) -> bytes:
             [programma, "-y", "-o", str(uscita), str(sorgente)], capture_output=True, timeout=120
         )
         if not uscita.exists():
-            raise ErroreImportazione("DWG non convertibile: esportalo in DXF dal programma CAD.")
+            raise ErroreImportazione(
+                gettext("DWG non convertibile: esportalo in DXF dal programma CAD.")
+            )
         return uscita.read_bytes()
 
 
 def _pdf_in_png(dati: bytes) -> bytes:
     programma = shutil.which("pdftoppm")
     if not programma:
-        raise ErroreImportazione("Per i PDF serve poppler-utils (pdftoppm) sul server.")
+        raise ErroreImportazione(gettext("Per i PDF serve poppler-utils (pdftoppm) sul server."))
     with tempfile.TemporaryDirectory() as d:
         sorgente = Path(d) / "pianta.pdf"
         sorgente.write_bytes(dati)
@@ -154,7 +163,7 @@ def _pdf_in_png(dati: bytes) -> bytes:
         )
         uscita = Path(d) / "p.png"
         if r.returncode or not uscita.exists():
-            raise ErroreImportazione("PDF non leggibile.")
+            raise ErroreImportazione(gettext("PDF non leggibile."))
         return uscita.read_bytes()
 
 
@@ -165,16 +174,16 @@ def _da_dxf(dati: bytes, unita_m: float | None) -> Planimetria:
     try:
         doc = ezdxf.read(io.StringIO(dati.decode("utf-8", errors="replace")))
     except Exception as e:  # ezdxf solleva tipi diversi a seconda del danno
-        raise ErroreImportazione("DXF non leggibile.") from e
+        raise ErroreImportazione(gettext("DXF non leggibile.")) from e
     scala = unita_m or UNITA_DXF.get(doc.header.get("$INSUNITS", 0))
     if not scala:
         raise ErroreImportazione(
-            "Il DXF non dice l'unità di misura: indicala (metri, centimetri o millimetri)."
+            gettext("Il DXF non dice l'unità di misura: indicala (metri, centimetri o millimetri).")
         )
     msp = doc.modelspace()
     ext = bbox.extents(msp)
     if not ext.has_data:
-        raise ErroreImportazione("Il DXF è vuoto.")
+        raise ErroreImportazione(gettext("Il DXF è vuoto."))
     x0, y0 = ext.extmin.x, ext.extmin.y
     larghezza, altezza = (ext.extmax.x - x0) * scala, (ext.extmax.y - y0) * scala
 
